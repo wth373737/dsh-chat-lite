@@ -1,5 +1,7 @@
 # dsh-chat-lite
 
+> **DSH compatibility:** v0.12.0 adapts to DSH **0.4.0-rc.1** (`engines.dsh: ">=0.4.0-rc.1 <0.5.0-0"`): associated service key `remote.workspaceFiles` → `remote:workspaceFiles`; Workspace Files reads now pass an explicit `{ path: absolute }` location (history, attachments, full-text search); archiving reads both workspace storage v2 and v3 (`environments`/`defaultEnvironmentId`); mobile workspace resolution uses `resolveByPath` / `environments.mainDirectory`. Verified in an isolated sandboxed 0.4.0-rc.1 probe with synthetic probe-local data only; no real messages or model calls.
+
 **English** | [简体中文](README.md)
 
 A day-to-day chat area for [DeepSeek Harness](https://github.com/deepseek-ai) (DSH): a sidebar panel on the desktop, plus a phone-installable web app over the same conversations.

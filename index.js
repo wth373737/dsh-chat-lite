@@ -446,11 +446,20 @@ export async function readRegisteredSessions(sessionsRoot, chatDir) {
     const file = path.join(path.dirname(sessionsRoot), 'storages', 'workspace.json')
     const json = JSON.parse(await readFile(file, 'utf8'))
     const workspaces = (json.tables && json.tables.workspaces) || {}
+    const environments = (json.tables && json.tables.environments) || {}
     const wanted = String(chatDir).toLowerCase()
     for (const key of Object.keys(workspaces)) {
       const workspace = workspaces[key]
-      if (!workspace || !workspace.path) continue
-      if (String(workspace.path).toLowerCase() !== wanted) continue
+      if (!workspace) continue
+      // workspace 存储域 v2：记录自带 path；v3（DSH 0.4）：path 移入
+      // environments，由 defaultEnvironmentId 指向，resources[0] 是主目录。
+      let directory = typeof workspace.path === 'string' ? workspace.path : undefined
+      if (directory === undefined && workspace.defaultEnvironmentId !== undefined) {
+        const environment = environments[workspace.defaultEnvironmentId]
+        const main = environment && Array.isArray(environment.resources) ? environment.resources[0] : undefined
+        if (main && main.kind === 'dir' && typeof main.path === 'string') directory = main.path
+      }
+      if (directory === undefined || String(directory).toLowerCase() !== wanted) continue
       return new Set((workspace.sessionIds || []).map(String))
     }
     return new Set()

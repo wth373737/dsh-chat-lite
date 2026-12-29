@@ -18,11 +18,12 @@ import {
   eventsToArchive,
   encodeGroup,
   resolveSessionsRoot,
+  readRegisteredSessions,
   writeArchiveFiles,
   readEventsFromFile,
 } from '../index.js'
 
-import { MobileAuth } from '../mobile.js'
+import { MobileAuth, resolveWorkspaceId } from '../mobile.js'
 
 const FIXTURE = `# 补丁
 - insert:
@@ -342,4 +343,86 @@ test('extractXlsxText 能抽出共享字符串', async () => {
 test('extractOfficeText 对未知类型返回空串', async () => {
   const { extractOfficeText } = await import('../office.js')
   assert.equal(extractOfficeText('a.txt', Buffer.from('hi'), 100), '')
+})
+
+test('readRegisteredSessions 兼容 workspace 存储域 v2 与 v3（DSH 0.4 environments）', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'chat-lite-ws-'))
+  const sessionsRoot = path.join(root, 'sessions')
+  const storages = path.join(root, 'storages')
+  const chatDir = path.join(root, 'chatdata')
+  await mkdir(sessionsRoot, { recursive: true })
+  await mkdir(storages, { recursive: true })
+  await mkdir(chatDir, { recursive: true })
+  const otherDir = path.join(root, 'other')
+
+  // v2：workspace 记录自带 path
+  await writeFile(path.join(storages, 'workspace.json'), JSON.stringify({
+    unit: { name: 'workspace', version: 2 },
+    tables: {
+      workspaces: {
+        'ws-v2': { path: chatDir, title: 'chat', sessionIds: ['session-a', 'session-b'] },
+        'ws-other': { path: otherDir, title: 'other', sessionIds: ['session-x'] },
+      },
+    },
+  }))
+  assert.deepEqual(await readRegisteredSessions(sessionsRoot, chatDir), new Set(['session-a', 'session-b']))
+
+  // v3：记录无 path；defaultEnvironmentId -> environments[id].resources[0] = { kind:'dir', path }
+  await writeFile(path.join(storages, 'workspace.json'), JSON.stringify({
+    unit: { name: 'workspace', version: 3 },
+    global: { initialized: true, workspaceIds: ['ws-v3', 'ws-other'], archivedSessionIds: [], pinnedSessionIds: [] },
+    tables: {
+      workspaces: {
+        'ws-v3': { title: 'chat', defaultEnvironmentId: 'env-chat', sessionIds: ['session-c', 'session-d'], createdAt: 't', updatedAt: 't' },
+        'ws-other': { title: 'other', defaultEnvironmentId: 'env-other', sessionIds: ['session-x'], createdAt: 't', updatedAt: 't' },
+      },
+      environments: {
+        'env-chat': { resources: [{ kind: 'dir', path: chatDir }, { kind: 'dir', path: otherDir }], createdAt: 't', updatedAt: 't' },
+        'env-other': { resources: [{ kind: 'dir', path: otherDir }], createdAt: 't', updatedAt: 't' },
+      },
+    },
+  }))
+  assert.deepEqual(await readRegisteredSessions(sessionsRoot, chatDir), new Set(['session-c', 'session-d']))
+  // 未登记的目录返回空集合（不是 null；null 仅用于读不到 workspace.json）
+  assert.deepEqual(await readRegisteredSessions(sessionsRoot, path.join(root, 'missing')), new Set())
+  // workspace.json 缺失/损坏时退回 null（调用方不做过滤）
+  const emptyRoot = await mkdtemp(path.join(tmpdir(), 'chat-lite-ws-empty-'))
+  assert.equal(await readRegisteredSessions(path.join(emptyRoot, 'sessions'), chatDir), null)
+})
+
+test('resolveWorkspaceId：优先 resolveByPath，0.4 Workspace 无 path 时走 environments.mainDirectory，最后才回退首项', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'chat-lite-resolve-'))
+  const chatDir = path.join(root, 'chatdata')
+  const otherDir = path.join(root, 'other')
+  await mkdir(chatDir, { recursive: true })
+  await mkdir(otherDir, { recursive: true })
+
+  const v3Entities = [
+    { id: 'ws-other', defaultEnvironmentId: 'env-other' },
+    { id: 'ws-chat', defaultEnvironmentId: 'env-chat' },
+  ]
+  const envDirs = { 'env-other': otherDir, 'env-chat': chatDir }
+  const makeRegistry = (overrides = {}) => ({
+    list: () => v3Entities,
+    environments: { mainDirectory: (id) => envDirs[id] },
+    ...overrides,
+  })
+
+  // 0.4 官方首选 API：resolveByPath(path)（异步、realpath 规范化）
+  let calls = 0
+  assert.equal(await resolveWorkspaceId(makeRegistry({
+    resolveByPath: async (value) => { calls++; assert.equal(value, chatDir); return { id: 'ws-chat' } },
+  }), chatDir), 'ws-chat')
+  assert.equal(calls, 1)
+
+  // 若 resolveByPath 失败/缺失，仍能用 defaultEnvironmentId + environments.mainDirectory 匹配
+  const fallbackRegistry = makeRegistry({ resolveByPath: async () => { throw new Error('missing dir') } })
+  assert.equal(await resolveWorkspaceId(fallbackRegistry, chatDir), 'ws-chat')
+
+  // 没有匹配项时回退到 list 第一个（保持既有行为）
+  const noEnvRegistry = { list: () => [{ id: 'ws-first' }, { id: 'ws-second' }] }
+  assert.equal(await resolveWorkspaceId(noEnvRegistry, chatDir), 'ws-first')
+
+  // 没有 registry 时安全返回 undefined
+  assert.equal(await resolveWorkspaceId(undefined, chatDir), undefined)
 })

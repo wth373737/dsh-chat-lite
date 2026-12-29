@@ -2,6 +2,16 @@
 
 本项目从 0.10.0 起补记变更；此前版本可按 git 历史回溯。
 
+## 0.12.0 — DSH 0.4.0-rc.1 适配
+
+- `package.json`：新增 `engines.dsh: ">=0.4.0-rc.1 <0.5.0-0"`。
+- `client.js`：Cordis 关联服务键迁移 `remote.workspaceFiles` → `remote:workspaceFiles`（官方 v0.4.0-alpha.1 `cordis-associate-colon`；属性访问 `ctx.remote.workspaceFiles` 不变）。
+- `client.js`：Workspace Files 的 7 处历史/搜索/附件读取迁到 DSH 0.4 签名 `(sessionId, { path: 绝对路径 }, options)`（官方 v0.4.0-alpha.2 `explicit-hostid-workspace-files`，`readBytes` 同样显式 location）。历史索引、历史正文、附件图片、全文搜索、B0 诊断全部改走 `historyFileLocation()`/`chatWorkspaceLocation()` 生成会话闲聊目录下的绝对路径。
+- `index.js`：`readRegisteredSessions()` 兼容 workspace 存储域 v2（`workspace.path`）与 v3（`defaultEnvironmentId` → `environments[id].resources[0].path`），修复 0.4 下归档时登记会话过滤失效。
+- `mobile.js`：新增并导出 `resolveWorkspaceId()`，优先 `workspaceRegistry.resolveByPath(dir)`，其次 `environments.mainDirectory(defaultEnvironmentId)`，不再依赖已移除的 `Workspace.path`；移动端新建会话绑定到正确工作区。
+- `test/host.test.mjs`：新增 v2/v3 `readRegisteredSessions` 与 `resolveWorkspaceId` 离线测试（共 20 项）。
+- 已在隔离沙盒 0.4.0-rc.1 探针以合成历史/工作区/附件/搜索数据动态验证（真实 UI 读取、附件 1×1 PNG、全文搜索、归档 `archived:1`、移动端新建会话绑定）；未发真实消息/未调用真实模型/未读取真实历史。
+
 ## 0.11.0 — 移动端可用版
 
 ### 新增：独立移动页面（`/chat-lite/m/`）

@@ -1,5 +1,7 @@
 # dsh-chat-lite · 闲聊区
 
+> **DSH 兼容性：** v0.12.0 适配 DSH **0.4.0-rc.1**（`engines.dsh: ">=0.4.0-rc.1 <0.5.0-0"`）：关联服务键 `remote.workspaceFiles`→`remote:workspaceFiles`；Workspace Files 读取迁移到显式 `{ path: 绝对路径 }` location（历史/附件/全文搜索）；归档兼容 workspace 存储域 v2/v3；移动端工作区解析改用 `resolveByPath` / `environments.mainDirectory`。已在隔离沙盒 0.4.0-rc.1 探针以合成数据验证，不发真实消息、不调用真实模型。
+
 [English](README.en.md) | **简体中文**
 
 给 [DeepSeek Harness](https://github.com/deepseek-ai)（DSH）加一个**日常聊天区**，并附带一个**可安装到手机的独立网页 App**。

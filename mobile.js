@@ -687,6 +687,44 @@ export class MobileAuth {
 
 // ── 路由注册 ───────────────────────────────────────────────────────────────
 
+/**
+ * 找到闲聊目录对应的工作区 id（新建会话时用于绑定）。
+ * DSH 0.4：Workspace 实体不再有 path；主目录由默认环境的 resources[0] 提供
+ * （registry.environments.mainDirectory(defaultEnvironmentId)），
+ * registry.resolveByPath(path) 按规范化后的主目录查找。旧字段 path 仅作后备。
+ */
+export async function resolveWorkspaceId(registry, chatDir) {
+  if (!registry || typeof registry.list !== 'function') return undefined
+  try {
+    if (typeof registry.resolveByPath === 'function') {
+      try {
+        const found = await registry.resolveByPath(chatDir)
+        if (found && found.id !== undefined) return found.id
+      } catch {
+        // 目录不存在/realpath 失败时走下面的列表匹配
+      }
+    }
+    const list = registry.list() || []
+    const target = path.resolve(chatDir).toLowerCase()
+    for (const workspace of list) {
+      if (!workspace) continue
+      let directory = typeof workspace.path === 'string' ? workspace.path : undefined
+      if (directory === undefined && workspace.defaultEnvironmentId !== undefined
+        && registry.environments && typeof registry.environments.mainDirectory === 'function') {
+        try {
+          directory = registry.environments.mainDirectory(workspace.defaultEnvironmentId)
+        } catch {
+          // 环境记录缺失：继续看下一个工作区
+        }
+      }
+      if (typeof directory === 'string' && path.resolve(directory).toLowerCase() === target) return workspace.id
+    }
+    return list.length ? list[0].id : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function registerMobile(ctx, config) {
   const chatDir = config.chatDir || ''
   if (!chatDir) return () => {}
@@ -697,16 +735,7 @@ export function registerMobile(ctx, config) {
 
   /** 找到闲聊目录对应的工作区 id（新建会话时用于绑定）。 */
   async function resolveWorkspace() {
-    try {
-      const list = ctx.workspaceRegistry.list()
-      const target = path.resolve(chatDir).toLowerCase()
-      for (const workspace of list) {
-        if (String(workspace.path || '').toLowerCase() === target) return workspace.id
-      }
-      return list.length ? list[0].id : undefined
-    } catch {
-      return undefined
-    }
+    return resolveWorkspaceId(ctx.workspaceRegistry, chatDir)
   }
 
   const deviceOf = async (req) => {

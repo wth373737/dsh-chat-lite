@@ -582,6 +582,20 @@ window.__ModuleLoader__.load({
     const HISTORY_DIR = '.chat-lite'
     const HISTORY_PAGE = 50
 
+    /**
+     * DSH 0.4 Workspace Files：所有 RPC 都接收显式的 WorkspaceLocation
+     * ({ path, hostId? })，且 path 必须是绝对路径（readBytes 也可相对
+     * options.baseFile）。这里按会话的闲聊目录拼出工作区内文件的绝对路径。
+     */
+    function chatWorkspaceLocation(relative) {
+      const root = String(chatCwd() || '').replace(/[\\/]+$/u, '')
+      const rel = String(relative || '').replace(/^[\\/]+/u, '').replace(/\//gu, '\\')
+      return { path: root + '\\' + rel }
+    }
+    function historyFileLocation(relative) {
+      return chatWorkspaceLocation(HISTORY_DIR + '/' + relative)
+    }
+
     /** 让宿主立刻把闲聊工作区里的会话归档一次（只写 <chatDir>/.chat-lite/）。 */
     async function requestArchive() {
       try {
@@ -617,7 +631,7 @@ window.__ModuleLoader__.load({
       const lines = []
       let offset = 1
       for (let guard = 0; guard < 30; guard++) {
-        const value = unwrapRemote(await api.read(sessionId, HISTORY_DIR + '/index.jsonl', { offset, limit: 2000 }))
+        const value = unwrapRemote(await api.read(sessionId, historyFileLocation('index.jsonl'), { offset, limit: 2000 }))
         if (!value || typeof value.text !== 'string') break
         if (value.text.length > 0) {
           for (const line of value.text.split('\n')) if (line.trim()) lines.push(line)
@@ -647,7 +661,7 @@ window.__ModuleLoader__.load({
       let offset = 1
       for (let guard = 0; guard < 200; guard++) {
         const value = unwrapRemote(
-          await api.read(sessionId, HISTORY_DIR + '/sessions/' + historyId + '.jsonl', { offset, limit: 400 }),
+          await api.read(sessionId, historyFileLocation('sessions/' + historyId + '.jsonl'), { offset, limit: 400 }),
         )
         if (!value || typeof value.text !== 'string') break
         if (value.text.length > 0) {
@@ -839,9 +853,8 @@ window.__ModuleLoader__.load({
           return () => {}
         }
         // 原件在 .chat-lite/files/<历史会话id>/<文件名>
-        const target = HISTORY_DIR + '/files/' + historyId + '/' + file.name
         api
-          .readBytes(sessionId, target, {})
+          .readBytes(sessionId, historyFileLocation('files/' + historyId + '/' + file.name), {})
           .then((result) => {
             if (!alive) return
             const value = unwrapRemote(result)
@@ -1085,7 +1098,7 @@ window.__ModuleLoader__.load({
 
       let totalChunks = 0
       try {
-        const manifest = unwrapRemote(await api.read(sessionId, HISTORY_DIR + '/search/manifest.json', {}))
+        const manifest = unwrapRemote(await api.read(sessionId, historyFileLocation('search/manifest.json'), {}))
         const parsed = manifest && manifest.text ? JSON.parse(manifest.text.replace(/\n/g, '')) : null
         totalChunks = parsed && parsed.chunks ? Number(parsed.chunks) : 0
       } catch {
@@ -1112,7 +1125,7 @@ window.__ModuleLoader__.load({
         const name = 'c' + String(index).padStart(4, '0') + '.jsonl'
         let value
         try {
-          value = unwrapRemote(await api.read(sessionId, HISTORY_DIR + '/search/' + name, { limit: 4000 }))
+          value = unwrapRemote(await api.read(sessionId, historyFileLocation('search/' + name), { limit: 4000 }))
         } catch (error) {
           readError = 'chunk ' + index + ': ' + String((error && error.message) || error)
           break
@@ -1142,7 +1155,7 @@ window.__ModuleLoader__.load({
       // 闲聊工作区里新归档的会话放在 live.jsonl（宿主每次归档时重建），优先扫它
       try {
         const live = unwrapRemote(
-          await api.read(sessionId, HISTORY_DIR + '/search/live.jsonl', { limit: 20000 }),
+          await api.read(sessionId, historyFileLocation('search/live.jsonl'), { limit: 20000 }),
         )
         if (live && typeof live.text === 'string') {
           for (const line of live.text.split('\n')) {
@@ -1919,7 +1932,7 @@ window.__ModuleLoader__.load({
             setB0('✗ 没有当前会话 id')
             return
           }
-          const result = await api.read(id, 'probe/b0-probe.json', {})
+          const result = await api.read(id, chatWorkspaceLocation('probe/b0-probe.json'), {})
           const text =
             typeof result === 'string'
               ? result
@@ -2671,8 +2684,9 @@ window.__ModuleLoader__.load({
 
     return {
       // 服务名取自官方插件的 inject 声明；cordis 只允许访问声明过的服务。
-      // remote + remote.workspaceFiles：用于读取工作区文件（B 路线的数据通道）
-      inject: ['slots', 'sessions', 'workspaces', 'uiWorkspace', 'uiSession', 'uiConversation', 'remote', 'remote.workspaceFiles'],
+      // remote + remote:workspaceFiles：用于读取工作区文件（B 路线的数据通道）
+      // DSH 0.4：Cordis 关联服务键改用冒号（remote:<namespace>）；运行时属性访问仍是 ctx.remote.workspaceFiles
+      inject: ['slots', 'sessions', 'workspaces', 'uiWorkspace', 'uiSession', 'uiConversation', 'remote', 'remote:workspaceFiles'],
       apply(ctx) {
         const slots = ctx.slots
 
